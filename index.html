@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penjodoh Bilangan: Cabaran Kepala</title>
+    <script src="https://cdn.jsdelivr.net/npm/clmtrackr@1.1.2/clmtrackr.min.js"></script>
+    <style>
+        :root {
+            --primary: #ffeb3b;
+            --secondary: #2196f3;
+            --success: #4caf50;
+            --danger: #f44336;
+            --dark: #333;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #e3f2fd;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--dark);
+        }
+
+        /* UI Layout */
+        header { width: 100%; background: var(--secondary); color: white; text-align: center; padding: 10px 0; }
+        
+        #game-box {
+            width: 95%;
+            max-width: 600px;
+            background: white;
+            margin-top: 15px;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        /* Fast Camera Layout */
+        #cam-container {
+            position: relative;
+            width: 320px;
+            height: 240px;
+            margin: 0 auto;
+            background: #000;
+            border: 4px solid var(--secondary);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        video { width: 320px; height: 240px; transform: scaleX(-1); }
+        canvas { position: absolute; top: 0; left: 0; transform: scaleX(-1); }
+
+        #status-indicator {
+            position: absolute;
+            top: 5px; right: 5px;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-size: 10px;
+            background: var(--danger);
+            color: white;
+        }
+
+        /* Question UI */
+        #sentence {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin: 20px 0;
+            min-height: 60px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 10px;
+        }
+
+        .tilt-labels {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 15px;
+        }
+
+        .label {
+            padding: 10px;
+            border-radius: 8px;
+            font-weight: bold;
+            color: white;
+            opacity: 0.3;
+        }
+
+        #label-left { background: var(--danger); }
+        #label-right { background: var(--success); }
+
+        .active-tilt { opacity: 1; transform: scale(1.1); }
+
+        /* Teacher Panel */
+        #teacher-panel {
+            position: fixed;
+            bottom: 10px; left: 10px;
+            background: rgba(255,255,255,0.9);
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            display: none;
+            text-align: left;
+            z-index: 100;
+        }
+
+        /* Feedback */
+        .feedback { font-size: 2rem; font-weight: bold; margin-top: 10px; }
+        .correct { color: var(--success); }
+        .wrong { color: var(--danger); }
+
+        button {
+            padding: 10px 20px;
+            font-size: 1rem;
+            background: var(--primary);
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🇲🇾 Penjodoh Bilangan</h1>
+</header>
+
+<div id="game-box">
+    <div id="stats">Soalan: <span id="q-num">1</span>/15 | Markah: <span id="score">0</span></div>
+
+    <div id="cam-container">
+        <div id="status-indicator">KAMERA TUTUP</div>
+        <video id="video" preload="auto" loop playsinline></video>
+        <canvas id="overlay"></canvas>
+    </div>
+
+    <div class="tilt-labels">
+        <div id="label-left" class="label">⬅ SALAH (Kiri)</div>
+        <div id="label-right" class="label">BETUL (Kanan) ➡</div>
+    </div>
+
+    <div id="sentence">Sila tekan "Mula" untuk hidupkan kamera.</div>
+    <div id="feedback-area" class="feedback"></div>
+
+    <button id="start-btn" onclick="startCamera()">MULA SEKARANG</button>
+    <button id="next-btn" class="hidden" onclick="loadNextQuestion()">SOALAN SETERUSNYA</button>
+</div>
+
+<div id="teacher-panel">
+    <b>⚙️ Kawalan Guru</b><br>
+    Sensitiviti: <input type="range" id="sens" min="3" max="15" value="7"><br>
+    <button onclick="shuffleQuestions()">Rawak Soalan</button>
+    <button onclick="resetScore()">Reset Skor</button>
+    <div id="answer-key" style="font-size: 10px; margin-top: 5px;"></div>
+</div>
+
+<button style="position:fixed; bottom:10px; right:10px; opacity:0.1;" onclick="toggleTeacher()">⚙️</button>
+
+<script>
+    /**
+     * CONTENT DATA
+     * Guru boleh tukar ayat di sini.
+     * a: true (Betul), false (Salah)
+     */
+    let questions = [
+        { s: "Ayah membeli dua **bilah** pisau.", a: true },
+        { s: "Terdapat tiga **biji** murid di padang.", a: false },
+        { s: "Ibu memetik beberapa **kuntum** bunga.", a: true },
+        { s: "Siti memakai se**bentuk** cincin emas.", a: true },
+        { s: "Adik makan se**utas** durian.", a: false },
+        { s: "Abang membawa se**kaki** payung.", a: true },
+        { s: "Terdapat dua **orang** polis bertugas.", a: true },
+        { s: "Emak membeli se**pasang** kasut sekolah.", a: true },
+        { s: "Kakak membeli tiga **buah** surat khabar.", a: false },
+        { s: "Dia minum se**gelas** air suam.", a: true },
+        { s: "Pak Mat menebang se**batang** pokok kelapa.", a: true },
+        { s: "Ali membaca se**helai** buku cerita.", a: false },
+        { s: "Ibu membeli se**utas** jam tangan.", a: true },
+        { s: "Nenek makan se**keping** biskut kering.", a: true },
+        { s: "Terdapat se**pucuk** meriam lama di muzium.", a: true }
+    ];
+
+    let currentQ = 0;
+    let score = 0;
+    let canAnswer = false;
+    let ctracker;
+
+    // --- CAMERA SETUP (FAST LOADING) ---
+    async function startCamera() {
+        const video = document.getElementById('video');
+        document.getElementById('start-btn').classList.add('hidden');
+        document.getElementById('status-indicator').innerText = "MENGHUBUNG...";
+        
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { width: 320, height: 240, frameRate: { ideal: 15 } } 
+            });
+            video.srcObject = stream;
+            video.play();
+            document.getElementById('status-indicator').innerText = "READY";
+            document.getElementById('status-indicator').style.background = "var(--success)";
+            
+            // Start Detection logic after camera is visible
+            initDetection();
+            loadNextQuestion();
+        } catch (err) {
+            alert("Ralat Kamera: Sila benarkan akses kamera.");
+        }
+    }
+
+    // --- DETECTION LOGIC (LIGHTWEIGHT) ---
+    function initDetection() {
+        ctracker = new clm.tracker();
+        ctracker.init();
+        ctracker.start(document.getElementById('video'));
+        requestAnimationFrame(trackLoop);
+    }
+
+    function trackLoop() {
+        const positions = ctracker.getCurrentPosition();
+        const leftLabel = document.getElementById('label-left');
+        const rightLabel = document.getElementById('label-right');
+        const sensitivity = parseInt(document.getElementById('sens').value);
+
+        if (positions && canAnswer) {
+            // Landmark 1: Nose bridge top, Landmark 7: Chin
+            // Calculation based on simple horizontal offset of landmarks
+            const noseTop = positions[33][0];
+            const chin = positions[7][0];
+            const diff = noseTop - chin;
+
+            // Visual Indicators
+            leftLabel.classList.toggle('active-tilt', diff < -sensitivity);
+            rightLabel.classList.toggle('active-tilt', diff > sensitivity);
+
+            // Logic: Tilt Right (Positive Diff) = BETUL, Tilt Left (Negative Diff) = SALAH
+            if (diff > sensitivity) {
+                checkAnswer(true);
+            } else if (diff < -sensitivity) {
+                checkAnswer(false);
+            }
+        }
+        requestAnimationFrame(trackLoop);
+    }
+
+    // --- GAME LOGIC ---
+    function loadNextQuestion() {
+        if (currentQ >= questions.length) {
+            finishGame();
+            return;
+        }
+        document.getElementById('feedback-area').innerText = "";
+        document.getElementById('next-btn').classList.add('hidden');
+        document.getElementById('q-num').innerText = currentQ + 1;
+        document.getElementById('sentence').innerHTML = questions[currentQ].s.replace(/\*\*(.*?)\*\*/g, '<u style="color:var(--secondary)">$1</u>');
+        canAnswer = true;
+    }
+
+    function checkAnswer(userChoice) {
+        canAnswer = false;
+        const correct = questions[currentQ].a;
+        const feedbackArea = document.getElementById('feedback-area');
+
+        if (userChoice === correct) {
+            score++;
+            feedbackArea.innerHTML = "<span class='correct'>BETUL! ✅</span>";
+            document.getElementById('score').innerText = score;
+        } else {
+            feedbackArea.innerHTML = "<span class='wrong'>SALAH! ❌</span>";
+        }
+
+        currentQ++;
+        setTimeout(() => {
+            document.getElementById('next-btn').classList.remove('hidden');
+        }, 500);
+    }
+
+    function finishGame() {
+        document.getElementById('sentence').innerHTML = "TAMAT!<br>Skor Akhir: " + score + "/15";
+        document.getElementById('next-btn').classList.add('hidden');
+        document.getElementById('feedback-area').innerText = (score > 10) ? "Cemerlang! 🌟" : "Cuba Lagi! 💪";
+    }
+
+    // --- TEACHER FUNCTIONS ---
+    function toggleTeacher() {
+        const panel = document.getElementById('teacher-panel');
+        panel.style.display = (panel.style.display === 'block') ? 'none' : 'block';
+        
+        let keys = questions.map((q, i) => (i+1) + ":" + (q.a ? "B" : "S")).join(" | ");
+        document.getElementById('answer-key').innerText = keys;
+    }
+
+    function shuffleQuestions() {
+        questions.sort(() => Math.random() - 0.5);
+        resetScore();
+    }
+
+    function resetScore() {
+        currentQ = 0;
+        score = 0;
+        document.getElementById('score').innerText = "0";
+        loadNextQuestion();
+    }
+</script>
+
+</body>
+</html>
